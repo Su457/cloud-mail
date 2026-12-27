@@ -1,5 +1,6 @@
 import app from '../hono/hono';
 import accountService from '../service/account-service';
+import { listGroups, updateGroup } from '../service/mailbox-groups';
 import result from '../model/result';
 import userContext from '../security/user-context';
 
@@ -31,4 +32,12 @@ app.put('/account/setAllReceive', async (c) => {
 app.put('/account/setAsTop', async (c) => {
 	await accountService.setAsTop(c, await c.req.json(), userContext.getUserId(c));
 	return c.json(result.ok());
+});
+
+app.get('/account/groups', async (c) => {
+	return c.json(result.ok(await listGroups(c.env.db, userContext.getUserId(c))));
+});
+
+app.put('/account/groups', async (c) => {
+	return c.json(result.ok(await updateGroup(c.env.db, userContext.getUserId(c), await c.req.json())));
 });

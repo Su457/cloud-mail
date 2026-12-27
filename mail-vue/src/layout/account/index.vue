@@ -3,38 +3,64 @@
     <div class="head-opt">
       <Icon v-perm="'account:add'" class="icon add" icon="ion:add-outline" width="23" height="23" @click="add"/>
       <Icon class="icon refresh" icon="ion:reload" width="18" height="18" @click="refresh"/>
+      <el-button v-if="groupReady" text size="small" class="group-create" :disabled="groupBusy" @click="editGroup()">
+        {{ $t('groupCreate') }}
+      </el-button>
     </div>
     <el-scrollbar class="scrollbar" ref="scrollbarRef">
       <div v-infinite-scroll="getAccountList" :infinite-scroll-distance="600" :infinite-scroll-immediate="false">
-        <el-card class="item" :class="itemBg(item.accountId)" v-for="(item, index) in accounts" :key="item.accountId"
-                 @click="changeAccount(item)">
-          <div class="account">
-            {{ item.email }}
+        <template v-for="section in sections" :key="section.id">
+          <div v-if="groups.length" class="group-heading">
+            <button type="button" :aria-expanded="!collapsed.has(section.id)" @click="toggleGroup(section.id)">
+              <span aria-hidden="true">{{ collapsed.has(section.id) ? '▸' : '▾' }}</span>
+              <span class="group-label">{{ section.name }}</span>
+            </button>
+            <el-dropdown v-if="section.id" trigger="click">
+              <button type="button" :aria-label="$t('groupOptions', {name: section.name})">⋯</button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item :disabled="groupBusy" @click="editGroup(section)">{{ $t('groupRename') }}</el-dropdown-item>
+                  <el-dropdown-item :disabled="groupBusy" @click="removeGroup(section)">{{ $t('groupDelete') }}</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </div>
-          <div class="opt">
-            <div class="send-email" @click.stop>
-              <Icon @click="setAllReceive(item)" v-if="!item.allReceive" icon="eva:email-fill" width="22" height="22" color="#fccb1a"/>
-              <Icon @click="setAllReceive(item)" v-else icon="flat-color-icons:folder" width="22" height="22" color="#23c4f1" />
-            </div>
-            <div class="settings" @click.stop>
-              <Icon icon="fluent-color:clipboard-24" width="22" height="22" @click.stop="copyAccount(item.email)"/>
-              <Icon icon="fluent:settings-24-filled" width="21" height="21" color="#909399"
-                    v-if="showNullSetting(item)"/>
-              <el-dropdown v-else>
-                <Icon icon="fluent:settings-24-filled" width="21" height="21" color="#909399"/>
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item v-if="hasPerm('email:send')" @click="openSetName(item)">{{ $t('rename') }}</el-dropdown-item>
-                    <el-dropdown-item v-if="item.accountId !== userStore.user.account.accountId" @click="setAsTop(item, index)">{{ $t('pin') }}</el-dropdown-item>
-                    <el-dropdown-item v-if="item.accountId !== userStore.user.account.accountId && hasPerm('account:delete')"
-                                      @click="remove(item)">{{ $t('delete') }}
-                    </el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
-            </div>
-          </div>
-        </el-card>
+          <template v-if="!groups.length || !collapsed.has(section.id)">
+            <el-card class="item" :class="itemBg(item.accountId)" v-for="item in section.accounts" :key="item.accountId"
+                     @click="changeAccount(item)">
+              <div class="account">
+                {{ item.email }}
+              </div>
+              <div class="opt">
+                <div class="send-email" @click.stop>
+                  <Icon @click="setAllReceive(item)" v-if="!item.allReceive" icon="eva:email-fill" width="22" height="22" color="#fccb1a"/>
+                  <Icon @click="setAllReceive(item)" v-else icon="flat-color-icons:folder" width="22" height="22" color="#23c4f1" />
+                </div>
+                <div class="settings" @click.stop>
+                  <Icon icon="fluent-color:clipboard-24" width="22" height="22" @click.stop="copyAccount(item.email)"/>
+                  <Icon icon="fluent:settings-24-filled" width="21" height="21" color="#909399"
+                        v-if="!groupReady && showNullSetting(item)"/>
+                  <el-dropdown v-else trigger="click">
+                    <button type="button" class="group-gear" :aria-label="$t('groupOptions', {name: item.email})"><Icon icon="fluent:settings-24-filled" width="21" height="21" color="#909399"/></button>
+                    <template #dropdown>
+                      <el-dropdown-menu>
+                        <el-dropdown-item v-if="groupReady" :disabled="groupBusy" @click="openMove(item)">{{ $t('groupMove') }}</el-dropdown-item>
+                        <el-dropdown-item v-if="hasPerm('email:send')" @click="openSetName(item)">{{ $t('rename') }}</el-dropdown-item>
+                        <el-dropdown-item v-if="item.accountId !== userStore.user.account.accountId" @click="setAsTop(item)">{{ $t('pin') }}</el-dropdown-item>
+                        <el-dropdown-item v-if="item.accountId !== userStore.user.account.accountId && hasPerm('account:delete')"
+                                          @click="remove(item)">{{ $t('delete') }}
+                        </el-dropdown-item>
+                      </el-dropdown-menu>
+                    </template>
+                  </el-dropdown>
+                </div>
+              </div>
+            </el-card>
+          </template>
+        </template>
+        <el-button v-if="groups.length && !noLoading && accounts.length" text class="group-more" :loading="followLoading" @click="getAccountList">
+          {{ $t('groupLoadMore') }}
+        </el-button>
 
         <!-- Initial Loading Skeleton -->
         <template v-if="loading">
@@ -75,6 +101,19 @@
       </div>
 
     </el-scrollbar>
+    <el-dialog v-model="moveShow" :title="$t('groupMove')" append-to-body width="min(380px, 90vw)">
+      <p>{{ moveAccount?.email }}</p>
+      <label class="move-label">{{ $t('groupDestination') }}
+        <select v-model="moveTarget">
+          <option :value="null">{{ $t('groupUnsorted') }}</option>
+          <option v-for="group in groups" :key="group.id" :value="group.id">{{ group.name }}</option>
+        </select>
+      </label>
+      <template #footer>
+        <el-button @click="moveShow = false">{{ $t('cancel') }}</el-button>
+        <el-button type="primary" :loading="groupBusy" @click="confirmMove">{{ $t('save') }}</el-button>
+      </template>
+    </el-dialog>
     <el-dialog v-model="showAdd" :title="$t('addAccount')">
       <div class="container">
         <el-input v-model="addForm.email" ref="addRef" type="text" :placeholder="$t('emailAccount')" autocomplete="off" @keyup.enter="submit">
@@ -128,6 +167,7 @@
   </div>
 </template>
 <script setup>
+import { useMailboxGroups } from './mailbox-groups.js';
 import {Icon} from "@iconify/vue";
 import {computed, nextTick, reactive, ref, watch} from "vue";
 import {
@@ -158,6 +198,19 @@ const showAdd = ref(false)
 const addLoading = ref(false);
 const domainList = computed(() => settingStore.domainList)
 const accounts = reactive([])
+const {groups, membership, sections, collapsed, ready: groupReady, busy: groupBusy, toggle: toggleGroup,
+  edit: editGroup, removeGroup, load: loadGroups, save: saveGroup} = useMailboxGroups(accounts, userStore.user.userId, t)
+const moveShow = ref(false)
+const moveAccount = ref(null)
+const moveTarget = ref(null)
+function openMove(item) {
+  moveAccount.value = item
+  moveTarget.value = membership.value.get(item.accountId) ?? null
+  moveShow.value = true
+}
+async function confirmMove() {
+  if (await saveGroup({action: 'move', accountId: moveAccount.value.accountId, groupId: moveTarget.value})) moveShow.value = false
+}
 const noLoading = ref(false)
 const loading = ref(false)
 const followLoading = ref(false);
@@ -188,6 +241,7 @@ const queryParams = {
 const mySelect = ref()
 
 if (hasPerm('account:query')) {
+  loadGroups()
   getAccountList()
 }
 
@@ -353,6 +407,7 @@ function refresh() {
   noLoading.value = false
   queryParams.accountId = 0
   queryParams.lastSort = null
+  if (!groupBusy.value) loadGroups();
   getSkeletonRows();
   scrollbarRef.value.setScrollTop(0)
   accounts.splice(0, accounts.length)
@@ -372,7 +427,7 @@ function add() {
   }, 100)
 }
 
-function setAsTop(account, index) {
+function setAsTop(account) {
   accountSetAsTop(account.accountId).then(() => {
     ElMessage({
       message: t('setSuccess'),
@@ -380,6 +435,8 @@ function setAsTop(account, index) {
       plain: true,
     })
 
+    const index = accounts.findIndex(item => item.accountId === account.accountId);
+    if (index < 0) return;
     const [item] = accounts.splice(index, 1);
     accounts.splice(1, 0, item);
 
@@ -654,6 +711,22 @@ path[fill="#ffdda1"] {
   }
 }
 
+
+.group-create { margin-left: auto; }
+.group-heading, .group-heading button, .group-gear {
+  display: flex; align-items: center;
+}
+.group-heading { gap: 4px; margin: 4px 9px; justify-content: space-between; }
+.group-heading button, .group-gear {
+  border: 0; background: transparent; color: var(--el-text-color-regular); cursor: pointer;
+}
+.group-heading button { min-height: 32px; min-width: 32px; gap: 6px; }
+.group-heading > button { min-width: 0; flex: 1; }
+.group-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-gear { padding: 2px; }
+.group-more { width: 100%; }
+.move-label { display: grid; gap: 6px; }
+.move-label select { width: 100%; padding: 8px; color: var(--el-text-color-primary); background: var(--el-bg-color); border: 1px solid var(--el-border-color); border-radius: 4px; }
 
 .setting-icon {
   position: relative;

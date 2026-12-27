@@ -1,3 +1,4 @@
+import { initMailboxGroups } from '../service/mailbox-groups';
 import settingService from '../service/setting-service';
 import userService from '../service/user-service';
 
@@ -24,6 +25,7 @@ const dbInit = {
 		await this.v3_4DB(c);
 		await this.v3_5DB(c);
 		await this.v3_6DB(c);
+		await initMailboxGroups(c.env.db);
 		await userService.initAdmin(c);
 		await settingService.refresh(c);
 		return c.text('success');
