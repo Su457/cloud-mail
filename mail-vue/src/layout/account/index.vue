@@ -143,6 +143,12 @@
         >{{ $t('add') }}
         </el-button>
       </div>
+      <label v-if="groupReady" class="add-group-label">{{ $t('quickGroup') }}
+        <el-select v-model="addForm.groupId" :disabled="addLoading">
+          <el-option :value="0" :label="$t('groupUnsorted')" />
+          <el-option v-for="g in groups" :key="g.id" :value="g.id" :label="g.name" />
+        </el-select>
+      </label>
       <div
           ref="turnstileContainer"
           :key="turnstileContainerKey"
@@ -231,6 +237,7 @@ const turnstileContainerKey = ref(0)
 let first = true
 const addForm = reactive({
   email: '',
+  groupId: 0,
   suffix: settingStore.domainList[0]
 })
 let skeletonRows = 10
@@ -239,6 +246,17 @@ const queryParams = {
 }
 
 const mySelect = ref()
+
+watch(() => accountStore.mailboxChange, () => {
+  // Reload the group metadata and the first page when the quick inbox changes.
+  // Defer until any active list request has completed.
+  if (!hasPerm('account:query')) return
+  const reload = () => {
+    if (loading.value || followLoading.value) { setTimeout(reload, 100); return }
+    refresh()
+  }
+  reload()
+})
 
 if (hasPerm('account:query')) {
   loadGroups()
@@ -421,6 +439,11 @@ function changeAccount(account) {
 
 function add() {
   addForm.suffix = addForm.suffix || settingStore.domainList[0]
+  try {
+    const saved = JSON.parse(localStorage.getItem('cloud-mail:quick-inbox:' + userStore.user.userId) || '{}')
+    if (groups.value.some(g=>g.id===saved.groupId)) addForm.groupId=saved.groupId
+    else addForm.groupId=0
+  } catch { addForm.groupId=0 }
   showAdd.value = true
   setTimeout(() => {
     addRef.value.focus()
@@ -487,8 +510,8 @@ function getAccountList() {
     if (list.length < queryParams.size) {
       noLoading.value = true
     }
-    if (accounts.length === 0) {
-      accountStore.currentAccount = list[0]
+    if (accounts.length === 0 && !accountStore.currentAccountId && list.length) {
+      changeAccount(list[0])
     }
 
     accounts.push(...list)
@@ -564,7 +587,15 @@ function submit() {
   }
 
   addLoading.value = true
-  accountAdd(addForm.email + addForm.suffix, verifyToken).then(account => {
+  accountAdd(addForm.email + addForm.suffix, verifyToken, groupReady.value && addForm.groupId ? addForm.groupId : null).then(account => {
+    if (groupReady.value) {
+      if (addForm.groupId) membership.value.set(account.accountId,addForm.groupId)
+      try {
+        const key='cloud-mail:quick-inbox:' + userStore.user.userId
+        const saved=JSON.parse(localStorage.getItem(key)||'{}')
+        localStorage.setItem(key,JSON.stringify({...saved,groupId:addForm.groupId,domain:addForm.suffix}))
+      } catch {}
+    }
     addLoading.value = false
     addForm.email = ''
     accounts.push(account)
@@ -712,6 +743,7 @@ path[fill="#ffdda1"] {
 }
 
 
+.add-group-label { display: grid; gap: 8px; margin-top: 14px; }
 .group-create { margin-left: auto; }
 .group-heading, .group-heading button, .group-gear {
   display: flex; align-items: center;

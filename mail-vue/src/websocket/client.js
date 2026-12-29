@@ -45,6 +45,11 @@ export function createWsClient(scope) {
 		options = null;
 		clearPullTimer();
 		disconnect();
+		if (listenersBound) {
+			window.removeEventListener('storage', onStorageChange);
+			document.removeEventListener('visibilitychange', onVisibilityChange);
+			listenersBound = false;
+		}
 	}
 
 	// 按自动刷新开关决定连接或断开。
@@ -138,6 +143,8 @@ export function createWsClient(scope) {
 			heartbeatTimer = window.setInterval(sendHeartbeat, HEARTBEAT_MS);
 			if (hasConnected) {
 				schedulePull();
+			} else {
+				options?.onConnect?.();
 			}
 			hasConnected = true;
 		};

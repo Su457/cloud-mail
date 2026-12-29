@@ -73,3 +73,20 @@ export async function updateGroup(db, userId, params) {
 	}
 	return listGroups(db, userId);
 }
+
+// Batch is transactional: if the group was deleted or belongs to another user,
+// the composite foreign key rejects the membership and rolls back the new address.
+export async function insertGroupedAccount(db, userId, email, accountName, groupId) {
+	const gid = id(groupId);
+	const group = await db.prepare('SELECT id FROM custom_mailbox_group WHERE user_id=? AND id=?')
+		.bind(userId, gid).first();
+	if (!group) throw missing();
+	const [created] = await db.batch([
+		db.prepare('INSERT INTO account(email, name, user_id) VALUES (?, ?, ?) RETURNING account_id')
+			.bind(email, accountName, userId),
+		db.prepare(`INSERT INTO custom_mailbox_membership(user_id, account_id, group_id)
+			SELECT user_id, account_id, ? FROM account WHERE user_id=? AND email=? COLLATE NOCASE AND is_del=0`)
+			.bind(gid, userId, email)
+	]);
+	return created.results[0].account_id;
+}

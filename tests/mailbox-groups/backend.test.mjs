@@ -2,12 +2,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
-import { initMailboxGroups, listGroups, updateGroup } from '../../mail-worker/src/service/mailbox-groups.js'
+import { initMailboxGroups, listGroups, updateGroup, insertGroupedAccount } from '../../mail-worker/src/service/mailbox-groups.js'
 
 async function fixture() {
   const sql = new DatabaseSync(':memory:')
-  sql.exec(`CREATE TABLE account(account_id INTEGER PRIMARY KEY, user_id INTEGER, is_del INTEGER);
-    INSERT INTO account VALUES(1,11,0),(2,11,0),(3,22,0),(4,11,1);
+  sql.exec(`CREATE TABLE account(account_id INTEGER PRIMARY KEY, user_id INTEGER, is_del INTEGER DEFAULT 0, email TEXT COLLATE NOCASE UNIQUE, name TEXT);
+    INSERT INTO account(account_id,user_id,is_del) VALUES(1,11,0),(2,11,0),(3,22,0),(4,11,1);
     CREATE TABLE email(id INTEGER PRIMARY KEY, account_id INTEGER);
     INSERT INTO email VALUES(100,1),(101,2);`)
   const db = {
@@ -16,6 +16,7 @@ async function fixture() {
       let params = []
       return {
         bind(...values) { params = values; return this },
+        first() { return stmt.get(...params) },
         run() { return stmt.columns().length ? {results: stmt.all(...params)} : {meta: stmt.run(...params)} }
       }
     },
@@ -67,4 +68,30 @@ test('duplicate/invalid names, bad IDs and group cap do not corrupt existing sta
   for(let i=1;i<64;i++) await act({action:'create',name:String(i)})
   await assert.rejects(act({action:'create',name:'65th'}))
   assert.equal((await listGroups(db,11)).groups.length,64)
+})
+
+test('create grouped mailbox atomically and keep other groups and mail unchanged', async () => {
+  const {db,sql,act}=await fixture()
+  const own=(await act({action:'create',name:'Personal'})).groups[0].id
+  const foreign=(await act({action:'create',name:'Foreign'},22)).groups[0].id
+  const accountId=await insertGroupedAccount(db,11,'example@example.com','example',own)
+  assert.deepEqual((await listGroups(db,11)).membership.map(x=>({...x})),[{accountId,groupId:own}])
+  assert.equal(sql.prepare('SELECT email FROM account WHERE account_id=?').get(accountId).email,'example@example.com')
+  for (const groupId of [foreign,999,0,'bad']) {
+    await assert.rejects(insertGroupedAccount(db,11,'rejected@example.net','rejected',groupId))
+  }
+  await assert.rejects(insertGroupedAccount(db,11,'EXAMPLE@example.com','duplicate',own))
+  assert.equal(sql.prepare('SELECT count(*) n FROM account').get().n,5)
+  assert.equal(sql.prepare('SELECT count(*) n FROM email').get().n,2)
+})
+test('D1 batch rolls back created mailbox if group disappears after validation', async () => {
+  const {db,sql,act}=await fixture()
+  const groupId=(await act({action:'create',name:'Gone'})).groups[0].id
+  const original=db.batch.bind(db)
+  db.batch=stmts=>{
+    sql.prepare('DELETE FROM custom_mailbox_group WHERE id=?').run(groupId)
+    return original(stmts)
+  }
+  await assert.rejects(insertGroupedAccount(db,11,'race@example.com','race',groupId))
+  assert.equal(sql.prepare('SELECT count(*) n FROM account').get().n,4)
 })

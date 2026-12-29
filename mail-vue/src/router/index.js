@@ -32,6 +32,12 @@ const routes = [
                 }
             },
             {
+                path: '/quick-inbox',
+                name: 'quick-inbox',
+                component: () => import('@/views/quick-inbox/index.vue'),
+                meta: {title: 'quickInbox', name: 'quick-inbox', menu: true}
+            },
+            {
                 path: '/settings',
                 name: 'setting',
                 component: () => import('@/views/setting/index.vue'),
