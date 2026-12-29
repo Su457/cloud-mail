@@ -6,6 +6,8 @@ const zh = {
     quickGroup: "保存到分组",
     quickCreate: "创建邮箱",
     quickRandom: "随机名称",
+    quickRefreshAccounts: "刷新邮箱",
+    quickAccountsLoadFailed: "邮箱列表加载失败，请重试",
     quickMine: "我的邮箱",
     quickCurrent: "当前收件地址",
     quickChoose: "选择已有邮箱",

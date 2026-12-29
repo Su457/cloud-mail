@@ -42,12 +42,12 @@
         </form>
         <p v-else>{{ t('quickCreateDisabled') }}</p>
         <div class="mine">
-          <label>{{ t('quickMine') }}
-            <el-select v-model="selectedId" filterable :placeholder="t('quickChoose')" @change="selectMailbox" :disabled="creating">
+          <label>{{ t('quickMine') }} ({{ accounts.length }})
+            <el-select v-model="selectedId" filterable :loading="accountsBusy" :placeholder="t('quickChoose')" @change="selectMailbox" :disabled="creating || accountsBusy">
               <el-option v-for="a in accounts" :key="a.accountId" :label="a.email + (membership.get(a.accountId) ? ' · '+groupName(membership.get(a.accountId)) : '')" :value="a.accountId"/>
             </el-select>
           </label>
-          <el-button v-if="moreAccounts" :loading="accountsBusy" @click="loadAccounts">{{ t('quickLoadMore') }}</el-button>
+          <el-button :loading="accountsBusy" :disabled="creating" @click="refreshAccounts">{{ t('quickRefreshAccounts') }}</el-button>
         </div>
         <div class="address" v-if="selected">
           <div><p>{{ t('quickCurrent') }} · {{ t('quickSelectGroup',{name: groupName(membership.get(selectedId))}) }}</p><strong>{{ selected.email }}</strong></div>
@@ -133,7 +133,6 @@ const groupsReady = ref(false)
 const groupId = ref(Number(saved.groupId) || 0)
 const accounts = ref([])
 const accountsBusy = ref(false)
-const moreAccounts = ref(true)
 const selectedId = ref(0)
 const selected = computed(() => accounts.value.find(a => a.accountId === selectedId.value))
 const creating = ref(false)
@@ -182,20 +181,41 @@ async function newGroup() {
   } catch {}
 }
 async function loadAccounts() {
-  if (accountsBusy.value || !moreAccounts.value) return
+  if (disposed || accountsBusy.value || creating.value) return
   accountsBusy.value = true
   try {
-    const last = accounts.value.at(-1)
-    const batch = await accountList(last?.accountId || 0,30,last?.sort ?? null)
-    const ids = new Set(accounts.value.map(a=>a.accountId))
-    accounts.value.push(...batch.filter(a=>!ids.has(a.accountId)))
-    moreAccounts.value = batch.length === 30
-    if (!selectedId.value && accounts.value.length) {
-      selectedId.value = accounts.value.find(a=>a.accountId===saved.selectedId)?.accountId || 
-        accounts.value.find(a=>a.accountId===accountStore.currentAccountId)?.accountId || accounts.value[0].accountId
-      selectMailbox()
+    // The API returns at most 30 rows, sorted by sort DESC then accountId ASC.
+    // Use the server cursor, not the rendered array (which can be re-ordered).
+    const all = new Map()
+    let cursor = null
+    while (!disposed) {
+      const batch = await accountList(cursor?.accountId || 0, 30, cursor?.sort ?? null)
+      if (!Array.isArray(batch)) throw Error('Invalid mailbox list')
+      for (const account of batch) all.set(account.accountId, account)
+      if (batch.length < 30) break
+      const next = batch.at(-1)
+      if (cursor && next.accountId === cursor.accountId && next.sort === cursor.sort) {
+        throw Error('Mailbox pagination did not advance')
+      }
+      cursor = next
     }
-  } catch {} finally { accountsBusy.value = false }
+    if (disposed) return
+    const previous = selectedId.value
+    accounts.value = [...all.values()]
+    const wanted = previous || saved.selectedId || accountStore.currentAccountId
+    selectedId.value = all.has(wanted) ? wanted
+      : accounts.value.find(a => a.accountId === accountStore.currentAccountId)?.accountId || accounts.value[0]?.accountId || 0
+    if (previous !== selectedId.value || !previous) selectMailbox()
+  } catch {
+    // Do not replace an already loaded list with a partial list on a network error.
+    if (!disposed) ElMessage.error(t('quickAccountsLoadFailed'))
+  } finally {
+    accountsBusy.value = false
+  }
+}
+async function refreshAccounts() {
+  if (disposed || accountsBusy.value || creating.value) return
+  await Promise.all([loadAccounts(), loadGroups()])
 }
 function randomName() {
   const hex = Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>b.toString(16).padStart(2,'0')).join('')
@@ -303,7 +323,11 @@ onMounted(async ()=>{
   },onConnect:scheduleRefresh,onReconnect:scheduleRefresh})
   document.addEventListener('visibilitychange',onVisibility)
 })
-function onVisibility() { if (live.value && document.visibilityState==='visible') scheduleRefresh() }
+function onVisibility() {
+  if (document.visibilityState !== 'visible') return
+  void refreshAccounts()
+  if (live.value) scheduleRefresh()
+}
 onBeforeUnmount(()=>{
   disposed=true; requestNo++
   clearTimeout(refreshTimer); clearVerify(); ws.stop()

@@ -6,6 +6,8 @@ const en = {
     quickGroup: "Save to group",
     quickCreate: "Create mailbox",
     quickRandom: "Random name",
+    quickRefreshAccounts: "Refresh mailboxes",
+    quickAccountsLoadFailed: "Could not load all mailboxes. Please retry.",
     quickMine: "My mailboxes",
     quickCurrent: "Current inbox address",
     quickChoose: "Choose a mailbox",
