@@ -1,10 +1,10 @@
 <template>
-  <div class="quick-page">
+  <div :class="['quick-page', {standalone}]">
     <div class="quick-shell">
       <div class="intro">
         <div>
-          <p class="eyebrow"><Icon icon="hugeicons:mailbox-01" width="18" /> CLOUD MAIL</p>
-          <h1>{{ t('quickInbox') }}</h1>
+          <p class="eyebrow"><Icon icon="hugeicons:mailbox-01" width="18" /> {{ standalone ? "QUICKMAIL" : "CLOUD MAIL" }}</p>
+          <h1>{{ standalone ? (setting.lang === 'zh' ? '我的快捷邮箱' : 'Your quick mailbox') : t('quickInbox') }}</h1>
           <p>{{ t('quickDescription') }}</p>
         </div>
         <span class="private"><Icon icon="hugeicons:lock-key" width="17" /> {{ t('quickPrivate') }}</span>
@@ -58,6 +58,7 @@
         <header class="inbox-header">
           <div><h2>{{ t('inbox') }} <span v-if="selected">{{ total }}</span></h2>
             <p class="status"><span :class="['status-dot',{off:!live}]"></span>{{ live ? t('quickAuto') : t('quickOff') }}</p></div>
+          <el-switch v-if="standalone" v-model="localLive" :active-text="setting.lang === 'zh' ? '自动刷新' : 'Live refresh'" />
           <el-button :disabled="!selected" :loading="mailBusy" @click="loadMail(false)"><Icon icon="hugeicons:refresh" width="18" /> {{ t('quickRefresh') }}</el-button>
         </header>
         <div v-if="!selected" class="empty-state">{{ t('quickNoSelection') }}</div>
@@ -81,12 +82,24 @@
         </div>
       </section>
     </div>
+    <el-dialog v-if="standalone" v-model="showDetail" :title="detail?.subject || t('message')" width="min(680px, 94vw)" destroy-on-close>
+      <div v-if="detail" class="detail">
+        <p>{{ detail.name || detail.sendEmail }} · {{ detail.sendEmail }}</p>
+        <p>{{ detail.createTime }}</p>
+        <el-button v-if="detail.code" type="success" plain @click="copy(detail.code)">{{ detail.code }} · {{ t('copy') }}</el-button>
+        <ShadowHtml v-if="detail.content" :html="detail.content.replace(/{{domain}}/g, toOssDomain(setting.settings.r2Domain) + '/')" />
+        <pre v-else>{{ detail.text || detail.listText }}</pre>
+        <p v-for="att in detail.attList || []" :key="att.attId"><a :href="cvtR2Url(att.key)" target="_blank" rel="noopener noreferrer">{{ att.filename }}</a></p>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { Icon } from '@iconify/vue'
+import ShadowHtml from '@/components/shadow-html/index.vue'
+import { cvtR2Url, toOssDomain } from '@/utils/convert.js'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -102,6 +115,7 @@ import { isEmail } from '@/utils/verify-utils'
 import { fromNow } from '@/utils/day'
 import { reloadTurnstileScript } from '@/utils/turnstile-script'
 import { createWsClient, isAutoRefreshEnabled } from '@/websocket/client'
+const { standalone } = defineProps({standalone: {type: Boolean, default: false}})
 const { t } = useI18n()
 const router = useRouter()
 const setting = useSettingStore()
@@ -125,7 +139,10 @@ const selected = computed(() => accounts.value.find(a => a.accountId === selecte
 const creating = ref(false)
 const canCreate = computed(() => hasPerm('account:query') && hasPerm('account:add') &&
   Number(setting.settings.addEmail) === 0 && Number(setting.settings.manyEmail) === 0)
-const live = computed(() => isAutoRefreshEnabled(setting.settings.autoRefresh))
+const localLive = ref(saved.live ?? false)
+const live = computed(() => standalone ? localLive.value : isAutoRefreshEnabled(setting.settings.autoRefresh))
+const showDetail = ref(false)
+const detail = ref(null)
 const messages = ref([])
 const total = ref(0)
 const mailBusy = ref(false)
@@ -136,7 +153,7 @@ const verifyEl = ref(null)
 let widget = null, token = '', disposed = false, requestNo = 0, refreshTimer = null, pendingRefresh = false
 const ws = createWsClient('inbox')
 function remember() {
-  try { localStorage.setItem(key, JSON.stringify({domain: domain.value, groupId: groupId.value, selectedId: selectedId.value})) } catch {}
+  try { localStorage.setItem(key, JSON.stringify({domain: domain.value, groupId: groupId.value, selectedId: selectedId.value, live: localLive.value})) } catch {}
 }
 function groupName(id) { return groups.value.find(g => g.id === id)?.name || t('groupUnsorted') }
 function applyGroups(data) {
@@ -264,16 +281,19 @@ async function openMessage(m) {
   const id=selectedId.value; openingId.value=m.emailId
   try {
     const data=await emailList(id,0,m.emailId+1,0,1,0,1)
-    const detail=data.list.find(e=>e.emailId===m.emailId)
-    if (!detail || id!==selectedId.value || disposed) throw Error('missing')
-    emailStore.applyFullList([detail])
-    emailStore.contentData={ email:emailStore.toContentEmail(detail),delType:'logic',showStar:true,showReply:true,showUnread:true }
+    const found=data.list.find(e=>e.emailId===m.emailId)
+    if (!found || id!==selectedId.value || disposed) throw Error('missing')
+    emailStore.applyFullList([found])
+    if (standalone) {detail.value=emailStore.toContentEmail(found); showDetail.value=true; return}
+    emailStore.contentData={ email:emailStore.toContentEmail(found),delType:'logic',showStar:true,showReply:true,showUnread:true }
     router.push({name:'content',params:{mailbox:'inbox'}})
   } catch { ElMessage.error(t('quickReadFail')) }
   finally {openingId.value=0}
 }
 watch([domain,groupId],remember)
-watch(()=>setting.settings.autoRefresh,()=>ws.sync())
+watch(live,()=>ws.sync())
+watch(localLive,remember)
+watch(showDetail, visible => {if (!visible) detail.value=null})
 onMounted(async ()=>{
   if (!hasPerm('account:query')) return
   await Promise.all([loadGroups(),loadAccounts()])
@@ -287,11 +307,17 @@ function onVisibility() { if (live.value && document.visibilityState==='visible'
 onBeforeUnmount(()=>{
   disposed=true; requestNo++
   clearTimeout(refreshTimer); clearVerify(); ws.stop()
+  detail.value=null
   document.removeEventListener('visibilitychange',onVisibility)
 })
 </script>
 
 <style scoped>
+.standalone.quick-page { background: linear-gradient(160deg,#e4efff 0%,#f5f8ff 45%,#f0f5fc 100%); height:auto; min-height:calc(100vh - 64px); }
+.standalone .card { box-shadow: 0 14px 40px #265baa13; border-color:#dbe6f6; }
+.standalone .eyebrow { color:#2465c6; }
+.standalone .intro { padding:12px 0 8px; }
+.detail {display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}.detail pre{white-space:pre-wrap;font:inherit}.detail :deep(.content-box){max-height:55vh;overflow:auto;}
 .quick-page { min-width:0; height:100%; overflow:auto; background:var(--el-bg-color-page); padding:32px 24px 48px; box-sizing:border-box; }
 .quick-shell { width:min(1040px,100%); margin:0 auto; display:grid; gap:20px; }
 .intro { display:flex; align-items:flex-end; justify-content:space-between; gap:18px; }

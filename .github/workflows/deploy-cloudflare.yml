@@ -130,6 +130,13 @@ jobs:
           sed -i "s|\${LINUXDO_CLIENT_SECRET}|${LINUXDO_CLIENT_SECRET}|g" "$CONFIG_FILE"
           sed -i "s|\${LINUXDO_CALLBACK_URL}|${LINUXDO_CALLBACK_URL}|g" "$CONFIG_FILE"
           
+          # Keep the primary domain and add the separate QuickMail frontend.
+          # Only derive a sibling from a mail.<domain> primary hostname.
+          if [[ "$CUSTOM_DOMAIN" == mail.* ]]; then
+            QUICKMAIL_DOMAIN="quickmail.${CUSTOM_DOMAIN#mail.}"
+            printf '\n[[routes]]\npattern = "%s"\ncustom_domain = true\n' "$QUICKMAIL_DOMAIN" >> "$CONFIG_FILE"
+          fi
+
           echo "✅ Environment setup completed."
 
       - name: ⚡ Set up KV database

@@ -28,3 +28,7 @@ CHROMIUM=/path/to/chromium python tests/quick-inbox/smoke.py
 ```
 浏览器测试采用虚拟邮件与分组，不接触生产邮箱。
 部署时在 GitHub Actions 手动选择此分支；不会因推送此分支而自动发布生产。
+
+## 独立 QuickMail 网站
+
+当主站自定义域名称为 `mail.<domain>`，本分支的部署工作流同时声明同一 Worker 的 `quickmail.<domain>` 自定义域。独立入口通过同源 API 访问原邮箱数据库，使用原有账号登录（不同站点各自保留登录态），主页不显示 Cloud Mail 的导航、管理页面或写信模块。独立入口可以选择已有邮箱或按分组新建邮箱、复制地址/验证码、在独立弹窗阅读原文；自动刷新开关只影响独立站本地偏好，不改变系统设置。它不是公开临时邮箱服务。

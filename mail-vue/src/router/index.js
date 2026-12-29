@@ -4,7 +4,9 @@ import {useUiStore} from "@/store/ui.js";
 import {useSettingStore} from "@/store/setting.js";
 import {cvtR2Url} from "@/utils/convert.js";
 
-const routes = [
+import {isQuickMail} from "@/utils/quickmail.js";
+
+const normalRoutes = [
     {
         path: '/',
         name: 'layout',
@@ -82,6 +84,12 @@ const routes = [
 ]
 
 
+const routes = isQuickMail ? [
+    {path: "/", name: "layout", component: () => import("@/views/quick-inbox/standalone.vue")},
+    {path: "/login", name: "login", component: () => import("@/views/login/index.vue")},
+    {path: "/:pathMatch(.*)*", redirect: "/"}
+] : normalRoutes;
+
 const router = createRouter({
     history: createWebHistory(import.meta.env.BASE_URL),
     routes
@@ -120,7 +128,7 @@ router.beforeEach((to, from, next) => {
     }
 
     if (token && to.path.startsWith('/login')) {
-        return next(from.path)
+        return next(isQuickMail ? "/" : from.path)
     }
 
     next()

@@ -1,3 +1,4 @@
+import {isQuickMail} from "@/utils/quickmail.js";
 import {useUserStore} from "@/store/user.js";
 import {useSettingStore} from "@/store/setting.js";
 import {useAccountStore} from "@/store/account.js";
@@ -35,14 +36,15 @@ export async function init() {
         setting = s;
         settingStore.settings = setting;
         settingStore.domainList = setting.domainList;
-        document.title = setting.title;
+        document.title = isQuickMail ? "QuickMail" : setting.title;
 
+        if (isQuickMail && !user) localStorage.removeItem("token");
         if (user) {
             accountStore.currentAccountId = user.account.accountId;
             accountStore.currentAccount = user.account;
             userStore.user = user;
 
-            const routers = permsToRouter(user.permKeys);
+            const routers = isQuickMail ? [] : permsToRouter(user.permKeys);
             routers.forEach(routerData => {
                 router.addRoute('layout', routerData);
             });
@@ -52,6 +54,6 @@ export async function init() {
         setting = await websiteConfig();
         settingStore.settings = setting;
         settingStore.domainList = setting.domainList;
-        document.title = setting.title;
+        document.title = isQuickMail ? "QuickMail" : setting.title;
     }
 }

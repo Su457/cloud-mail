@@ -12,7 +12,7 @@ GROUPS, MEMBERS = {}, {}
 def fixture(route):
     req = route.request
     u = urlparse(req.url)
-    if u.netloc != 'mailbox-fixture.test':
+    if u.netloc != urlparse(ORIGIN).netloc:
         if u.path.endswith('.json') and 'icons' in parse_qs(u.query):
             icons = parse_qs(u.query)['icons'][0].split(',')
             return route.fulfill(json={'prefix':Path(u.path).stem, 'icons':{i:{'body':'<circle cx="8" cy="8" r="4"/>'} for i in icons}})
